@@ -1,0 +1,30 @@
+name: Publish Mamad Spider Docker image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build image
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mamad-spider-v31:latest"
+          docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" -t "$IMAGE" .
+          docker run --rm -v "$PWD/tests:/tmp/mamad-tests:ro" "$IMAGE" python -m unittest discover -s /tmp/mamad-tests -v
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+      - name: Publish to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          printf 'Image: `%s`\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
